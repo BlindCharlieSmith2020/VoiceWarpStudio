@@ -212,7 +212,7 @@ final class AudioEngineManager: ObservableObject {
         guard isRunning else { return }
         ambiencePlayer.stop()
         guard ambience != .none, settings.ambienceLevel > 0,
-              let buffer = Self.ambienceBuffer(kind: ambience, format: nil) else { return }
+              let buffer = Self.ambienceBuffer(kind: ambience, format: ambiencePlayer.outputFormat(forBus: 0)) else { return }
         ambiencePlayer.scheduleBuffer(buffer, at: nil, options: .loops)
         ambiencePlayer.play()
     }
@@ -293,7 +293,9 @@ final class AudioEngineManager: ObservableObject {
         guard isRunning else { announce("Tap Start first."); return }
         let samples = phrase.reversedSamples()
         guard !samples.isEmpty else { announce("No phrase recorded yet."); return }
-        guard let buffer = Self.buffer(samples: samples, format: nil) else { return }
+        let outFmt = phrasePlayer.outputFormat(forBus: 0)
+        let resampled = Self.resample(samples, from: captureSampleRate, to: outFmt.sampleRate)
+        guard let buffer = Self.buffer(samples: resampled, format: outFmt) else { return }
         phrasePlayer.stop()
         phrasePlayer.scheduleBuffer(buffer)
         phrasePlayer.play()
@@ -311,7 +313,7 @@ final class AudioEngineManager: ObservableObject {
             return Float(0.35 * env * (sin(2 * .pi * f * t) + 0.5 * sin(2 * .pi * 2 * f * t)
                                        + 0.25 * sin(2 * .pi * 3 * f * t)))
         }
-        guard let buffer = Self.buffer(samples: samples, format: nil) else { return }
+        guard let buffer = Self.buffer(samples: samples, format: outFmt) else { return }
         phrasePlayer.stop(); phrasePlayer.scheduleBuffer(buffer); phrasePlayer.play()
         announce("Test voice sound playing through your current effects.")
     }
