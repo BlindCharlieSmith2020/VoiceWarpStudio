@@ -33,7 +33,9 @@ final class AudioEngineManager: ObservableObject {
     private var phrase = ReversePhrase()
     private var clipFile: AVAudioFile?
     private var clipURL: URL?
-    private let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
+    private var captureSampleRate: Double = 48000
+    private var lastDistortionPreset: AVAudioUnitDistortionPreset?
+    private var lastReverbPreset: AVAudioUnitReverbPreset?
 
     func announce(_ text: String) {
         status = text
@@ -57,12 +59,14 @@ final class AudioEngineManager: ObservableObject {
         timePitch.pitch = jammerOnly ? 0 : s.pitchCents
         timePitch.rate = 1
         distortion.wetDryMix = jammerOnly ? 0 : Float(s.robotAmount * 0.7)
-        distortion.loadFactoryPreset(s.robotAmount > 60 ? .multiBrokenSpeaker : .speechRadioTower)
+        let distPreset: AVAudioUnitDistortionPreset = s.robotAmount > 60 ? .multiBrokenSpeaker : .speechRadioTower
+        if distPreset != lastDistortionPreset { distortion.loadFactoryPreset(distPreset); lastDistortionPreset = distPreset }
         echo.delayTime = s.echoDelaySeconds
         echo.feedback = Float(s.echoFeedback)
         echo.lowPassCutoff = 12000
         echo.wetDryMix = jammerOnly ? 0 : Float(s.echoAmount)
-        reverb.loadFactoryPreset(Self.reverbPreset(reverbPresetName))
+        let revPreset = Self.reverbPreset(reverbPresetName)
+        if revPreset != lastReverbPreset { reverb.loadFactoryPreset(revPreset); lastReverbPreset = revPreset }
         reverb.wetDryMix = jammerOnly ? 0 : Float(s.reverbAmount)
         jammer.delayTime = max(0.001, s.jammerDelaySeconds)
         jammer.feedback = 0
@@ -113,16 +117,16 @@ final class AudioEngineManager: ObservableObject {
         [inputMixer, phrasePlayer, ambiencePlayer, timePitch, eq, distortion,
          echo, reverb, jammer, ambienceReverb].forEach(engine.attach)
         engine.connect(engine.inputNode, to: inputMixer, format: nil)
-        engine.connect(phrasePlayer, to: inputMixer, format: format)
-        engine.connect(inputMixer, to: timePitch, format: format)
-        engine.connect(timePitch, to: eq, format: format)
-        engine.connect(eq, to: distortion, format: format)
-        engine.connect(distortion, to: echo, format: format)
-        engine.connect(echo, to: reverb, format: format)
-        engine.connect(reverb, to: jammer, format: format)
-        engine.connect(jammer, to: engine.mainMixerNode, format: format)
-        engine.connect(ambiencePlayer, to: ambienceReverb, format: format)
-        engine.connect(ambienceReverb, to: engine.mainMixerNode, format: format)
+        engine.connect(phrasePlayer, to: inputMixer, format: nil)
+        engine.connect(inputMixer, to: timePitch, format: nil)
+        engine.connect(timePitch, to: eq, format: nil)
+        engine.connect(eq, to: distortion, format: nil)
+        engine.connect(distortion, to: echo, format: nil)
+        engine.connect(echo, to: reverb, format: nil)
+        engine.connect(reverb, to: jammer, format: nil)
+        engine.connect(jammer, to: engine.mainMixerNode, format: nil)
+        engine.connect(ambiencePlayer, to: ambienceReverb, format: nil)
+        engine.connect(ambienceReverb, to: engine.mainMixerNode, format: nil)
         ambienceReverb.loadFactoryPreset(.largeHall)
         ambienceReverb.wetDryMix = 45
         installTap()
@@ -130,9 +134,10 @@ final class AudioEngineManager: ObservableObject {
     }
 
     private func installTap() {
-        inputMixer.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+        inputMixer.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let self, let ch = buffer.floatChannelData else { return }
             let frames = Int(buffer.frameLength)
+            let tapRate = buffer.format.sampleRate
             guard frames > 0 else { return }
             var peak: Float = 0
             var mono: [Float] = []
@@ -144,6 +149,7 @@ final class AudioEngineManager: ObservableObject {
             }
             let db = peak > 0 ? 20 * log10(peak) : -60
             Task { @MainActor in
+                self.captureSampleRate = tapRate
                 self.levelDB = db
                 if self.capturingPhrase {
                     self.phrase.append(mono)
@@ -162,21 +168,28 @@ final class AudioEngineManager: ObservableObject {
                 return
             }
             do {
+                announce("Starting audio. Checking microphone route.")
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playAndRecord, mode: .default,
-                                        options: [.allowBluetooth, .mixWithOthers])
-                try session.setPreferredSampleRate(48000)
-                try session.setPreferredIOBufferDuration(0.005)  // low latency for jammer/changer
+                                        options: [.defaultToSpeaker, .allowBluetoothHFP])
+                try session.setPreferredIOBufferDuration(0.01)
                 try session.setActive(true)
+                let inFmt = engine.inputNode.outputFormat(forBus: 0)
+                guard inFmt.sampleRate > 0, inFmt.channelCount > 0 else {
+                    announce("Start failed loudly: no microphone input format. Sample rate \(Int(inFmt.sampleRate)), channels \(inFmt.channelCount). Route: \(session.currentRoute.inputs.first?.portName ?? "none"). Try unplugging Bluetooth and tap Start again.")
+                    return
+                }
+                captureSampleRate = inFmt.sampleRate
                 buildGraph()
                 applySettings()
                 engine.prepare()
                 try engine.start()
                 isRunning = true
                 restartAmbience()
-                announce("Running. \(mode.rawValue). \(mode.spokenHelp)")
+                announce("Running. Microphone \(Int(inFmt.sampleRate)) hertz, \(inFmt.channelCount) channel. \(mode.rawValue). \(mode.spokenHelp)")
             } catch {
-                announce("Could not start audio: \(error.localizedDescription). Check headphones and microphone permission.")
+                isRunning = false
+                announce("Could not start audio: \(error.localizedDescription). Check headphones and microphone permission, then tap Start again.")
             }
         }
     }
@@ -199,7 +212,7 @@ final class AudioEngineManager: ObservableObject {
         guard isRunning else { return }
         ambiencePlayer.stop()
         guard ambience != .none, settings.ambienceLevel > 0,
-              let buffer = Self.ambienceBuffer(kind: ambience, format: format) else { return }
+              let buffer = Self.ambienceBuffer(kind: ambience, format: nil) else { return }
         ambiencePlayer.scheduleBuffer(buffer, at: nil, options: .loops)
         ambiencePlayer.play()
     }
@@ -259,7 +272,7 @@ final class AudioEngineManager: ObservableObject {
             }
             let fade = min(1.0, min(Double(i), Double(Int(frames) - i)) / (sr * 0.4))
             ch[0][i] = v * Float(fade)
-            ch[1][i] = v * Float(fade) * 0.92
+            if format.channelCount > 1 { ch[1][i] = v * Float(fade) * 0.92 }
         }
         return buffer
     }
@@ -280,7 +293,7 @@ final class AudioEngineManager: ObservableObject {
         guard isRunning else { announce("Tap Start first."); return }
         let samples = phrase.reversedSamples()
         guard !samples.isEmpty else { announce("No phrase recorded yet."); return }
-        guard let buffer = Self.buffer(samples: samples, format: format) else { return }
+        guard let buffer = Self.buffer(samples: samples, format: nil) else { return }
         phrasePlayer.stop()
         phrasePlayer.scheduleBuffer(buffer)
         phrasePlayer.play()
@@ -289,7 +302,8 @@ final class AudioEngineManager: ObservableObject {
 
     func playTestSound() {
         guard isRunning else { announce("Tap Start first."); return }
-        let sr = format.sampleRate
+        let outFmt = phrasePlayer.outputFormat(forBus: 0)
+        let sr = outFmt.sampleRate > 0 ? outFmt.sampleRate : 48000
         let samples: [Float] = (0..<Int(sr * 1.4)).map { i in
             let t = Double(i) / sr
             let f = 140 + 60 * sin(2 * .pi * 0.8 * t)
@@ -297,7 +311,7 @@ final class AudioEngineManager: ObservableObject {
             return Float(0.35 * env * (sin(2 * .pi * f * t) + 0.5 * sin(2 * .pi * 2 * f * t)
                                        + 0.25 * sin(2 * .pi * 3 * f * t)))
         }
-        guard let buffer = Self.buffer(samples: samples, format: format) else { return }
+        guard let buffer = Self.buffer(samples: samples, format: nil) else { return }
         phrasePlayer.stop(); phrasePlayer.scheduleBuffer(buffer); phrasePlayer.play()
         announce("Test voice sound playing through your current effects.")
     }
@@ -307,8 +321,23 @@ final class AudioEngineManager: ObservableObject {
                                             frameCapacity: AVAudioFrameCount(samples.count)),
               let ch = buffer.floatChannelData else { return nil }
         buffer.frameLength = AVAudioFrameCount(samples.count)
-        for i in samples.indices { ch[0][i] = samples[i]; ch[1][i] = samples[i] }
+        for i in samples.indices {
+            ch[0][i] = samples[i]
+            if format.channelCount > 1 { ch[1][i] = samples[i] }
+        }
         return buffer
+    }
+
+    static func resample(_ samples: [Float], from: Double, to: Double) -> [Float] {
+        guard from > 0, to > 0, abs(from - to) > 1, !samples.isEmpty else { return samples }
+        let count = max(1, Int(Double(samples.count) * to / from))
+        return (0..<count).map { i in
+            let pos = Double(i) * from / to
+            let lo = min(samples.count - 1, Int(pos))
+            let hi = min(samples.count - 1, lo + 1)
+            let frac = Float(pos - Double(lo))
+            return samples[lo] * (1 - frac) + samples[hi] * frac
+        }
     }
 
     // MARK: Record processed clip
@@ -323,7 +352,7 @@ final class AudioEngineManager: ObservableObject {
         do {
             let tapFormat = engine.mainMixerNode.outputFormat(forBus: 0)
             clipFile = try AVAudioFile(forWriting: clipURL!, settings: tapFormat.settings)
-            engine.mainMixerNode.installTap(onBus: 0, bufferSize: 4096, format: tapFormat) { [weak self] buffer, _ in
+            engine.mainMixerNode.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] buffer, _ in
                 try? self?.clipFile?.write(from: buffer)
             }
             recordingClip = true
@@ -345,7 +374,7 @@ final class AudioEngineManager: ObservableObject {
             $0.withMemoryRebound(to: CChar.self, capacity: 1) { String(cString: $0) }
         }
         return "Device \(machine), iOS \(UIDevice.current.systemVersion). "
-            + "Low-latency 48 kilohertz engine, 5 millisecond buffer requested. "
+            + "Hardware-format engine, 10 millisecond buffer requested. "
             + "Built for iPhone 17 Pro and iPad Air M3 class hardware."
     }
 }

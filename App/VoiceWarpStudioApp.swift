@@ -24,7 +24,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("VoiceWarp Studio 0.1.0 build 1") {
+                Section("VoiceWarp Studio 0.1.1 build 2") {
                     Text(audio.status)
                     Button(audio.isRunning ? "Stop" : "Start") {
                         audio.isRunning ? audio.stop() : audio.start()

@@ -1,4 +1,4 @@
-# VoiceWarp Studio 0.1.0 build 1
+# VoiceWarp Studio 0.1.1 build 2
 
 Advanced realtime voice changer and speech jammer for iPhone 17 Pro / iPad Air M3 class hardware, VoiceOver-first, original code, nothing bundled.
 
