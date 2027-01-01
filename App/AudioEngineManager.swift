@@ -114,11 +114,11 @@ final class AudioEngineManager: ObservableObject {
 
     private func buildGraph(inputFormat: AVAudioFormat) {
         guard !graphBuilt else { return }
-        let mono = AVAudioFormat(standardFormatWithSampleRate: inputFormat.sampleRate, channels: 1)!
+        let mono = inputFormat
         [inputMixer, phrasePlayer, ambiencePlayer, timePitch, eq, distortion,
          echo, reverb, jammer, ambienceReverb].forEach(engine.attach)
         engine.connect(engine.inputNode, to: inputMixer, format: mono)
-        engine.connect(phrasePlayer, to: inputMixer, format: mono)
+        engine.connect(phrasePlayer, to: engine.mainMixerNode, format: nil)
         engine.connect(inputMixer, to: timePitch, format: nil)
         engine.connect(timePitch, to: eq, format: nil)
         engine.connect(eq, to: distortion, format: nil)
