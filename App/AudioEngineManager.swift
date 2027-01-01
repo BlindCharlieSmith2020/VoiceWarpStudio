@@ -114,17 +114,17 @@ final class AudioEngineManager: ObservableObject {
 
     private func buildGraph(inputFormat: AVAudioFormat) {
         guard !graphBuilt else { return }
-        let mono = inputFormat
+        let mono = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2)!
         [phrasePlayer, ambiencePlayer, timePitch, eq, distortion,
          echo, reverb, jammer, ambienceReverb].forEach(engine.attach)
                 engine.connect(phrasePlayer, to: engine.mainMixerNode, format: nil)
-        engine.connect(engine.inputNode, to: timePitch, format: nil)
-        engine.connect(timePitch, to: eq, format: nil)
-        engine.connect(eq, to: distortion, format: nil)
-        engine.connect(distortion, to: echo, format: nil)
-        engine.connect(echo, to: reverb, format: nil)
-        engine.connect(reverb, to: jammer, format: nil)
-        engine.connect(jammer, to: engine.mainMixerNode, format: nil)
+        engine.connect(engine.inputNode, to: timePitch, format: inputFormat)
+        engine.connect(timePitch, to: eq, format: mono)
+        engine.connect(eq, to: distortion, format: mono)
+        engine.connect(distortion, to: echo, format: mono)
+        engine.connect(echo, to: reverb, format: mono)
+        engine.connect(reverb, to: jammer, format: mono)
+        engine.connect(jammer, to: engine.mainMixerNode, format: mono)
         engine.connect(ambiencePlayer, to: ambienceReverb, format: nil)
         engine.connect(ambienceReverb, to: engine.mainMixerNode, format: nil)
         ambienceReverb.loadFactoryPreset(.largeHall)
