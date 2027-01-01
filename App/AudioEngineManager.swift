@@ -115,11 +115,10 @@ final class AudioEngineManager: ObservableObject {
     private func buildGraph(inputFormat: AVAudioFormat) {
         guard !graphBuilt else { return }
         let mono = inputFormat
-        [inputMixer, phrasePlayer, ambiencePlayer, timePitch, eq, distortion,
+        [phrasePlayer, ambiencePlayer, timePitch, eq, distortion,
          echo, reverb, jammer, ambienceReverb].forEach(engine.attach)
-        engine.connect(engine.inputNode, to: inputMixer, format: mono)
-        engine.connect(phrasePlayer, to: engine.mainMixerNode, format: nil)
-        engine.connect(inputMixer, to: timePitch, format: nil)
+                engine.connect(phrasePlayer, to: engine.mainMixerNode, format: nil)
+        engine.connect(engine.inputNode, to: timePitch, format: mono)
         engine.connect(timePitch, to: eq, format: nil)
         engine.connect(eq, to: distortion, format: nil)
         engine.connect(distortion, to: echo, format: nil)
@@ -130,7 +129,6 @@ final class AudioEngineManager: ObservableObject {
         engine.connect(ambienceReverb, to: engine.mainMixerNode, format: nil)
         ambienceReverb.loadFactoryPreset(.largeHall)
         ambienceReverb.wetDryMix = 45
-        installTap()
         graphBuilt = true
     }
 
