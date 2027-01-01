@@ -112,12 +112,13 @@ final class AudioEngineManager: ObservableObject {
         }
     }
 
-    private func buildGraph() {
+    private func buildGraph(inputFormat: AVAudioFormat) {
         guard !graphBuilt else { return }
+        let mono = AVAudioFormat(standardFormatWithSampleRate: inputFormat.sampleRate, channels: 1)!
         [inputMixer, phrasePlayer, ambiencePlayer, timePitch, eq, distortion,
          echo, reverb, jammer, ambienceReverb].forEach(engine.attach)
-        engine.connect(engine.inputNode, to: inputMixer, format: nil)
-        engine.connect(phrasePlayer, to: inputMixer, format: nil)
+        engine.connect(engine.inputNode, to: inputMixer, format: mono)
+        engine.connect(phrasePlayer, to: inputMixer, format: mono)
         engine.connect(inputMixer, to: timePitch, format: nil)
         engine.connect(timePitch, to: eq, format: nil)
         engine.connect(eq, to: distortion, format: nil)
@@ -180,7 +181,7 @@ final class AudioEngineManager: ObservableObject {
                     return
                 }
                 captureSampleRate = inFmt.sampleRate
-                buildGraph()
+                buildGraph(inputFormat: inFmt)
                 applySettings()
                 engine.prepare()
                 try engine.start()
