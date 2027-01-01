@@ -118,7 +118,7 @@ final class AudioEngineManager: ObservableObject {
         [phrasePlayer, ambiencePlayer, timePitch, eq, distortion,
          echo, reverb, jammer, ambienceReverb].forEach(engine.attach)
                 engine.connect(phrasePlayer, to: engine.mainMixerNode, format: nil)
-        engine.connect(engine.inputNode, to: timePitch, format: mono)
+        engine.connect(engine.inputNode, to: timePitch, format: nil)
         engine.connect(timePitch, to: eq, format: nil)
         engine.connect(eq, to: distortion, format: nil)
         engine.connect(distortion, to: echo, format: nil)
