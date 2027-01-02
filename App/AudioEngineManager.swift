@@ -171,8 +171,6 @@ final class AudioEngineManager: ObservableObject {
                 let session = AVAudioSession.sharedInstance()
                 try session.setCategory(.playAndRecord, mode: .default,
                                         options: [.defaultToSpeaker])
-                try session.setPreferredSampleRate(48000)
-                try session.setPreferredInputNumberOfChannels(1)
                 try session.setPreferredIOBufferDuration(0.01)
                 try session.setActive(true)
                 let inFmt = engine.inputNode.outputFormat(forBus: 0)
